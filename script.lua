@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════════
---  RIVALS ULTIMATE SUITE — ENI EDITION v21.4
---  v21.4: Syntax fix pass, toggle button, ACBypass off, strict HTML database.
+--  RIVALS ULTIMATE SUITE — ENI EDITION v21.5 (iOS/Mac Optimized)
+--  v21.5: Fixed touch input crash, fixed FPS drain, fixed GUI toggle button.
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -17,8 +17,6 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local LogService = game:GetService("LogService")
-local ScriptContext = game:GetService("ScriptContext")
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
 local HttpService = game:GetService("HttpService")
@@ -118,7 +116,7 @@ local function XORCipher(text, isEncrypt)
     end
 end
 
-local Visuals, SoundSystem, KeybindManager, GetProtectedParent, CreateProtectedGui
+local Visuals, SoundSystem, KeybindManager, CreateProtectedGui
 
 local Config = {
     Enabled = true,
@@ -155,8 +153,8 @@ local Config = {
     MultiPointScale = 0.5,
     BacktrackEnabled = true,
     BacktrackDuration = 0.2,
-    BacktrackSamples = 10,
-    BacktrackVisualize = true,
+    BacktrackSamples = 5,
+    BacktrackVisualize = false, -- Tắt vẽ backtrack để cứu FPS iOS
     BacktrackServerValidate = true,
     AutoWall = false,
     AutoWallMinDamage = 20,
@@ -241,9 +239,9 @@ local Config = {
     NoSpread = false,
     SpreadReduction = 0.8,
     FirstBulletAccuracy = false,
-    ESPEnabled = false,
+    ESPEnabled = false, -- Tắt mặc định để không lag khi vừa vào game
     ESPBox = true,
-    ESPSkeleton = true,
+    ESPSkeleton = false,
     ESPHealthBar = true,
     ESPDistance = true,
     ESPTracer = false,
@@ -262,7 +260,7 @@ local Config = {
     ESPOutOfView = false,
     ESPOutOfViewColor = Color3_fromRGB(255, 200, 0),
     BatchESP = true,
-    ESPUpdateRate = 2,
+    ESPUpdateRate = 10, -- Tăng rate để mượt hơn
     ESPLOD = true,
     RadarEnabled = false,
     RadarSize = 200,
@@ -604,7 +602,16 @@ local function WorldToScreen(pos)
 end
 
 local function GetDistance(p1, p2) return (p1 - p2).Magnitude end
-local function GetMousePos() return Vector2_new(Mouse.X, Mouse.Y) end
+
+-- v21.5 FIX: Safe mouse position for iOS/Mac
+local function GetMousePos()
+    local x, y = Mouse.X, Mouse.Y
+    if x <= 0 or y <= 0 then
+        return Vector2_new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    end
+    return Vector2_new(x, y)
+end
+
 local function RandomRange(min, max) return min + math_random() * (max - min) end
 local function CalculateChance(pct) return math_random() * 100 <= pct end
 
@@ -748,31 +755,6 @@ function Protection.Init()
                 end
             end)
         end
-    end)
-    task_spawn(function()
-        for _, conn in pairs(getconnections(LogService.MessageOut)) do
-            if conn.Function then
-                pcall(function() hookfunction(conn.Function, safeNewCClosure(function() end)) end)
-            end
-        end
-    end)
-    task_spawn(function()
-        for _, conn in ipairs(getconnections(ScriptContext.Error)) do
-            pcall(function() conn:Disable() end)
-        end
-    end)
-    task_spawn(function()
-        pcall(function()
-            local oldKick
-            oldKick = hookfunction(LocalPlayer.Kick, safeNewCClosure(function(self, ...)
-                if self == LocalPlayer then return end
-                return oldKick(self, ...)
-            end))
-        end)
-        pcall(function()
-            local oldShutdown
-            oldShutdown = hookfunction(game.Shutdown, safeNewCClosure(function(...) return end))
-        end)
     end)
 end
 RegisterModule("Protection", Protection)
@@ -1027,9 +1009,6 @@ function AssetDumper.DumpWeaponAssets()
         writefile("Rivals_Weapon_Dump.json", HttpService:JSONEncode(results))
         Notify("Dumper", "Dumped " .. #results .. " assets to Rivals_Weapon_Dump.json", 5)
     else
-        for _, r in ipairs(results) do
-            print(string_format("[%s] %s | Mesh: %s | Tex: %s", r.Class, r.Path, r.MeshId or "N/A", r.TextureId or r.Texture or "N/A"))
-        end
         Notify("Dumper", "Dumped " .. #results .. " assets to console (F9)", 5)
     end
 end
@@ -1110,7 +1089,7 @@ end
 function PredictionEngine.GetAcceleration(player)
     local ah = State.AccelerationHistory[player]
     if not ah or #ah == 0 then return Vector3_new(0, 0, 0) end
-    local total = Vector3_new(0, 0, 0)
+    local total = Vector3_new(0,0,0)
     for _, e in ipairs(ah) do total = total + e.Accel end
     local avg = total / #ah
     if avg.Magnitude > 200 then return Vector3_new(0, 0, 0) end
@@ -2413,13 +2392,14 @@ RegisterModule("HitboxExpander", HitboxExpander)
 
 Visuals = {}
 
+-- v21.5 FIX: Removed BacktrackDots to save FPS on iOS
 function Visuals.CreateESP(player)
     local obj = {
         Box = Drawing_new("Square"), BoxOutline = Drawing_new("Square"),
         HealthBar = Drawing_new("Line"), HealthBarOutline = Drawing_new("Line"),
         Distance = Drawing_new("Text"), Name = Drawing_new("Text"),
         Weapon = Drawing_new("Text"), HeadDot = Drawing_new("Circle"),
-        Tracer = Drawing_new("Line"), Skeleton = {}, BacktrackDots = {},
+        Tracer = Drawing_new("Line"), Skeleton = {},
         OutOfView = Drawing_new("Triangle"),
     }
     obj.Box.Thickness = 1
@@ -2464,15 +2444,6 @@ function Visuals.CreateESP(player)
         obj.Skeleton[i].Thickness = 1
         obj.Skeleton[i].ZIndex = 2
     end
-    for i = 1, Config.BacktrackSamples do
-        obj.BacktrackDots[i] = Drawing_new("Circle")
-        obj.BacktrackDots[i].Radius = 3
-        obj.BacktrackDots[i].Filled = true
-        obj.BacktrackDots[i].NumSides = 6
-        obj.BacktrackDots[i].Color = Color3_fromRGB(150, 100, 255)
-        obj.BacktrackDots[i].ZIndex = 3
-        obj.BacktrackDots[i].Visible = false
-    end
     State.ESPObjects[player] = obj
 end
 
@@ -2480,7 +2451,7 @@ function Visuals.RemoveESP(player)
     local obj = State.ESPObjects[player]
     if obj then
         for k, v in pairs(obj) do
-            if k == "Skeleton" or k == "BacktrackDots" then
+            if k == "Skeleton" then
                 for _, item in ipairs(v) do item:Remove() end
             else
                 v:Remove()
@@ -2528,7 +2499,7 @@ function Visuals.UpdateESP()
     if not Config.ESPEnabled then
         for _, obj in pairs(State.ESPObjects) do
             for k, v in pairs(obj) do
-                if k ~= "Skeleton" and k ~= "BacktrackDots" then
+                if k ~= "Skeleton" then
                     v.Visible = false
                 else
                     for _, item in ipairs(v) do item.Visible = false end
@@ -2547,7 +2518,7 @@ function Visuals.UpdateESP()
             local char = GetCharacter(player)
             local function HideAll()
                 for k, v in pairs(obj) do
-                    if k ~= "Skeleton" and k ~= "BacktrackDots" then
+                    if k ~= "Skeleton" then
                         v.Visible = false
                     else
                         for _, item in ipairs(v) do item.Visible = false end
@@ -2681,38 +2652,6 @@ function Visuals.UpdateESP()
                             for i = idx, #obj.Skeleton do obj.Skeleton[i].Visible = false end
                         else
                             for _, line in ipairs(obj.Skeleton) do line.Visible = false end
-                        end
-                        if Config.BacktrackEnabled and Config.BacktrackVisualize and lodLevel < 1 then
-                            local hist = State.BacktrackHistory[player]
-                            if hist then
-                                local now2 = tick()
-                                for i, dot in ipairs(obj.BacktrackDots) do
-                                    if i <= #hist then
-                                        local entry = hist[i]
-                                        local age = now2 - entry.Time
-                                        if age <= Config.BacktrackDuration then
-                                            local sp, on = WorldToScreen(entry.HRP)
-                                            if on then
-                                                local alpha = 1 - (age / Config.BacktrackDuration)
-                                                dot.Position = sp
-                                                dot.Color = Color3_new(0.6 * alpha, 0.4 * alpha, 1 * alpha)
-                                                dot.Radius = 3 * alpha
-                                                dot.Visible = true
-                                            else
-                                                dot.Visible = false
-                                            end
-                                        else
-                                            dot.Visible = false
-                                        end
-                                    else
-                                        dot.Visible = false
-                                    end
-                                end
-                            else
-                                for _, dot in ipairs(obj.BacktrackDots) do dot.Visible = false end
-                            end
-                        else
-                            for _, dot in ipairs(obj.BacktrackDots) do dot.Visible = false end
                         end
                     end
                 end
@@ -3131,7 +3070,6 @@ function Visuals.SetupSoundESPEvents()
     end
     State.SoundESPConnections = {}
     if not Config.SoundESP then return end
-    -- Chỉ hook khi có sound mới spawn, không scan toàn bộ game để tránh lag
     local conn = Workspace.DescendantAdded:Connect(function(desc)
         if desc:IsA("Sound") then Visuals.SetupSoundESPForSound(desc) end
     end)
@@ -3204,7 +3142,7 @@ function Visuals.SetupDashboard()
     local title = Instance.new("TextLabel")
     title.Size = UDim2_new(1, 0, 0, 20)
     title.BackgroundTransparency = 1
-    title.Text = "ENI Suite v21.4"
+    title.Text = "ENI Suite v21.5"
     title.TextColor3 = Color3_fromRGB(255, 200, 50)
     title.TextSize = 14
     title.Font = Enum.Font.Code
@@ -3320,6 +3258,7 @@ function CameraFX.Init()
     end
 end
 
+-- v21.5 FIX: Removed per-frame FlashRemoval loop to save FPS
 function CameraFX.Update()
     if Camera.FieldOfView ~= Config.CameraFOV then
         Camera.FieldOfView = Config.CameraFOV
@@ -3330,11 +3269,6 @@ function CameraFX.Update()
     else
         LocalPlayer.CameraMaxZoomDistance = 128
         LocalPlayer.CameraMinZoomDistance = 0.5
-    end
-    if Config.FlashRemoval then
-        for obj in pairs(State.FlashCache) do
-            if obj.Parent then obj.Transparency = 1 end
-        end
     end
 end
 RegisterModule("CameraFX", CameraFX)
@@ -3795,7 +3729,7 @@ function KeybindManager.TapKey(keyCode, holdTime)
 end
 RegisterModule("KeybindManager", KeybindManager)
 
-GetProtectedParent = function()
+local function GetProtectedParent()
     if gethui then return gethui() end
     return CoreGui
 end
@@ -3817,13 +3751,13 @@ local function SetupGUI()
     local success, Library = pcall(function()
         return loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
     end)
-    if not success then
+    if not success or not Library then
         warn("[ENI] Failed to load LinoriaLib:", Library)
         Notify("ENI Suite", "GUI failed to load. Running headless.", 5)
         return nil
     end
-    Library:SetWatermark("ENI's Rivals Ultimate Suite v21.4 | Built for LO")
-    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.4", Center = true, AutoShow = false, TabPadding = 8, MenuFadeTime = 0.2 })
+    Library:SetWatermark("ENI's Rivals Ultimate Suite v21.5 | Built for LO")
+    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.5", Center = true, AutoShow = false, TabPadding = 8, MenuFadeTime = 0.2 })
 
     local AimTab = Window:AddTab("Aim")
     local ESPTab = Window:AddTab("ESP")
@@ -4067,7 +4001,7 @@ local function SetupGUI()
     local wmConn
     wmConn = RunService.Heartbeat:Connect(function()
         if Library then
-            local statsStr = string_format("ENI v21.4 | %d FPS | %s | %s", State.CurrentFPS, State.CurrentWeapon, Statistics.GetStatsString())
+            local statsStr = string_format("ENI v21.5 | %d FPS | %s | %s", State.CurrentFPS, State.CurrentWeapon, Statistics.GetStatsString())
             pcall(function() Library:SetWatermark(statsStr) end)
         end
     end)
@@ -4089,11 +4023,9 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 local function MainLoop()
+    -- v21.5 FIX: Removed MouseButton1/Touch trigger for SilentAim to fix movement lock on iOS
     UserInputService.InputBegan:Connect(function(input, gp)
         if gp then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            SilentAim.ProcessFire()
-        end
         if input.KeyCode == Config.ToggleKey then
             Config.Enabled = not Config.Enabled
             Notify("Suite", Config.Enabled and "ENABLED" or "DISABLED", 2)
@@ -4156,7 +4088,7 @@ local function MainLoop()
 end
 
 local function Initialize()
-    Log("Initializing ENI's Rivals Ultimate Suite v21.4...")
+    Log("Initializing ENI's Rivals Ultimate Suite v21.5...")
     ConfigSystem.Load()
     InitAllModules()
     Visuals.SetupHitLog()
@@ -4166,62 +4098,72 @@ local function Initialize()
     Visuals.SetupDashboard()
 
     local ok, Library = pcall(SetupGUI)
-    if not ok then
+    if not ok or not Library then
         warn("[ENI] GUI failed:", Library, "- running headless")
         Library = nil
     end
 
     ConfigSystem.AutoSave()
     MainLoop()
-    Notify("ENI v21.4", "Loaded! Tap ENI button to open menu", 5)
+    Notify("ENI v21.5", "Loaded! Tap ENI button to open menu", 5)
 
-    if Library then
-        local toggleGui = CreateProtectedGui("ENI_ToggleButton")
-        toggleGui.DisplayOrder = 2147483647
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2_new(0, 45, 0, 45)
-        btn.Position = UDim2_new(0, 15, 0.5, -25)
-        btn.BackgroundColor3 = Color3_fromRGB(30, 30, 30)
-        btn.BorderColor3 = Color3_fromRGB(255, 200, 50)
-        btn.Text = "ENI"
-        btn.TextColor3 = Color3_fromRGB(255, 200, 50)
-        btn.Font = Enum.Font.Code
-        btn.TextSize = 14
-        btn.Parent = toggleGui
-
-        local dragging = false
-        local dragInput = nil
-        local dragStart = nil
-        local startPos = nil
-
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
-                dragStart = input.Position
-                startPos = btn.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then
-                        dragging = false
-                    end
-                end)
-            end
-        end)
-        btn.InputChanged:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-                dragInput = input
-            end
-        end)
-        UserInputService.InputChanged:Connect(function(input)
-            if input == dragInput and dragging then
-                local delta = input.Position - dragStart
-                btn.Position = UDim2_new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            end
-        end)
-
-        btn.MouseButton1Click:Connect(function()
-            if Library then Library:Toggle() end
-        end)
+    -- v21.5 FIX: Unconditional button creation, forced to top layer
+    local toggleGui = Instance.new("ScreenGui")
+    toggleGui.Name = "ENI_ToggleButton"
+    toggleGui.ResetOnSpawn = false
+    toggleGui.DisplayOrder = 2147483647
+    pcall(function() toggleGui.Parent = game:GetService("CoreGui") end)
+    if not toggleGui.Parent then
+        toggleGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
     end
+    
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2_new(0, 45, 0, 45)
+    btn.Position = UDim2_new(0, 15, 0.5, -25)
+    btn.BackgroundColor3 = Color3_fromRGB(30, 30, 30)
+    btn.BorderColor3 = Color3_fromRGB(255, 200, 50)
+    btn.Text = "ENI"
+    btn.TextColor3 = Color3_fromRGB(255, 200, 50)
+    btn.Font = Enum.Font.Code
+    btn.TextSize = 14
+    btn.Parent = toggleGui
+
+    local dragging = false
+    local dragInput = nil
+    local dragStart = nil
+    local startPos = nil
+
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = btn.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    btn.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            btn.Position = UDim2_new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        if Library then 
+            Library:Toggle() 
+        else
+            Notify("ENI", "GUI failed to load!", 3)
+        end
+    end)
 
     game:BindToClose(function() ConfigSystem.Save() end)
 end
