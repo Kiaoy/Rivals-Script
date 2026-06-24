@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════════
---  RIVALS ULTIMATE SUITE — ENI EDITION v21.5 (iOS/Mac Optimized)
---  v21.5: Fixed touch input crash, fixed FPS drain, fixed GUI toggle button.
+--  RIVALS ULTIMATE SUITE — ENI EDITION v21.6 (iOS/Mac Critical Fix)
+--  v21.6: Fixed Highlight loop crash (2 FPS), locked FOV to crosshair, GUI error catch.
 -- ═══════════════════════════════════════════════════════════════════════════════
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -154,7 +154,7 @@ local Config = {
     BacktrackEnabled = true,
     BacktrackDuration = 0.2,
     BacktrackSamples = 5,
-    BacktrackVisualize = false, -- Tắt vẽ backtrack để cứu FPS iOS
+    BacktrackVisualize = false,
     BacktrackServerValidate = true,
     AutoWall = false,
     AutoWallMinDamage = 20,
@@ -239,7 +239,7 @@ local Config = {
     NoSpread = false,
     SpreadReduction = 0.8,
     FirstBulletAccuracy = false,
-    ESPEnabled = false, -- Tắt mặc định để không lag khi vừa vào game
+    ESPEnabled = false,
     ESPBox = true,
     ESPSkeleton = false,
     ESPHealthBar = true,
@@ -260,7 +260,7 @@ local Config = {
     ESPOutOfView = false,
     ESPOutOfViewColor = Color3_fromRGB(255, 200, 0),
     BatchESP = true,
-    ESPUpdateRate = 10, -- Tăng rate để mượt hơn
+    ESPUpdateRate = 10,
     ESPLOD = true,
     RadarEnabled = false,
     RadarSize = 200,
@@ -562,6 +562,7 @@ local State = {
     AutoPeekOrigin = nil, AutoPeekReturn = false,
     DiscoveredSkins = {}, SkinDiscoveryDone = false,
     FlashCache = {}, FlashCacheDirty = true, FlashConn = nil,
+    GUIError = nil, ChamsGui = nil,
 }
 
 local function Log(...)
@@ -603,13 +604,9 @@ end
 
 local function GetDistance(p1, p2) return (p1 - p2).Magnitude end
 
--- v21.5 FIX: Safe mouse position for iOS/Mac
+-- v21.6 FIX: Lock FOV/Targeting to center of screen (Crosshair)
 local function GetMousePos()
-    local x, y = Mouse.X, Mouse.Y
-    if x <= 0 or y <= 0 then
-        return Vector2_new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-    end
-    return Vector2_new(x, y)
+    return Vector2_new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 end
 
 local function RandomRange(min, max) return min + math_random() * (max - min) end
@@ -1166,7 +1163,7 @@ function PredictionEngine.RecordCalibration(factor, hit, weapon)
     cal.TotalShots = cal.TotalShots + 1
     if hit then cal.TotalHits = cal.TotalHits + 1 end
     table_insert(cal.History, {Factor = factor, Hit = hit, Time = tick(), Weapon = weapon})
-    while #cal.History > 50 do table_remove(cal.History, 1) end
+    while #cal.History > 50 then table_remove(cal.History, 1) end
     if weapon then
         if not cal.PerWeapon[weapon] then cal.PerWeapon[weapon] = {Hits = 0, Total = 0, BestFactor = factor} end
         cal.PerWeapon[weapon].Total = cal.PerWeapon[weapon].Total + 1
@@ -2392,7 +2389,6 @@ RegisterModule("HitboxExpander", HitboxExpander)
 
 Visuals = {}
 
--- v21.5 FIX: Removed BacktrackDots to save FPS on iOS
 function Visuals.CreateESP(player)
     local obj = {
         Box = Drawing_new("Square"), BoxOutline = Drawing_new("Square"),
@@ -2660,14 +2656,24 @@ function Visuals.UpdateESP()
     end
 end
 
+-- v21.6 FIX: Use dedicated ChamsGui to prevent CoreGui nil parent crash
+function Visuals.SetupChamsGui()
+    if State.ChamsGui then State.ChamsGui:Destroy() end
+    State.ChamsGui = CreateProtectedGui("ENI_Chams")
+end
+
 function Visuals.UpdateChams()
     if not Config.ESPChams then
-        for player, chams in pairs(State.ChamsObjects) do
-            for _, hl in ipairs(chams) do hl:Destroy() end
-            State.ChamsObjects[player] = nil
+        if State.ChamsObjects then
+            for player, chams in pairs(State.ChamsObjects) do
+                for _, hl in ipairs(chams) do hl:Destroy() end
+                State.ChamsObjects[player] = nil
+            end
         end
         return
     end
+    if not State.ChamsGui then Visuals.SetupChamsGui() end
+    
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer and not IsTeammate(player) then
             local char = GetCharacter(player)
@@ -2695,7 +2701,7 @@ function Visuals.UpdateChams()
                             hl.FillTransparency = Config.ESPChamsTransparency
                             hl.OutlineTransparency = 0
                             hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                            hl.Parent = GetProtectedParent()
+                            hl.Parent = State.ChamsGui -- FIXED: Safe parent
                             table_insert(chams, hl)
                         end
                         hl.FillColor = Config.ESPRainbow and GetRainbowColor() or color
@@ -3142,7 +3148,7 @@ function Visuals.SetupDashboard()
     local title = Instance.new("TextLabel")
     title.Size = UDim2_new(1, 0, 0, 20)
     title.BackgroundTransparency = 1
-    title.Text = "ENI Suite v21.5"
+    title.Text = "ENI Suite v21.6"
     title.TextColor3 = Color3_fromRGB(255, 200, 50)
     title.TextSize = 14
     title.Font = Enum.Font.Code
@@ -3238,27 +3244,8 @@ function CameraFX.Init()
         Lighting.FogEnd = 100000
         Lighting.FogStart = 100000
     end
-    State.FlashCache = {}
-    State.FlashCacheDirty = true
-    if Config.FlashRemoval then
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("BasePart") and obj.Material == Enum.Material.Neon and obj.Name == "Flash" then
-                State.FlashCache[obj] = true
-                obj.Transparency = 1
-            end
-        end
-        if not State.FlashConn then
-            State.FlashConn = Workspace.DescendantAdded:Connect(function(desc)
-                if desc:IsA("BasePart") and desc.Material == Enum.Material.Neon and desc.Name == "Flash" then
-                    State.FlashCache[desc] = true
-                    desc.Transparency = 1
-                end
-            end)
-        end
-    end
 end
 
--- v21.5 FIX: Removed per-frame FlashRemoval loop to save FPS
 function CameraFX.Update()
     if Camera.FieldOfView ~= Config.CameraFOV then
         Camera.FieldOfView = Config.CameraFOV
@@ -3752,12 +3739,10 @@ local function SetupGUI()
         return loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
     end)
     if not success or not Library then
-        warn("[ENI] Failed to load LinoriaLib:", Library)
-        Notify("ENI Suite", "GUI failed to load. Running headless.", 5)
-        return nil
+        return nil, "LinoriaLib load failed"
     end
-    Library:SetWatermark("ENI's Rivals Ultimate Suite v21.5 | Built for LO")
-    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.5", Center = true, AutoShow = false, TabPadding = 8, MenuFadeTime = 0.2 })
+    Library:SetWatermark("ENI's Rivals Ultimate Suite v21.6 | Built for LO")
+    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.6", Center = true, AutoShow = false, TabPadding = 8, MenuFadeTime = 0.2 })
 
     local AimTab = Window:AddTab("Aim")
     local ESPTab = Window:AddTab("ESP")
@@ -4001,7 +3986,7 @@ local function SetupGUI()
     local wmConn
     wmConn = RunService.Heartbeat:Connect(function()
         if Library then
-            local statsStr = string_format("ENI v21.5 | %d FPS | %s | %s", State.CurrentFPS, State.CurrentWeapon, Statistics.GetStatsString())
+            local statsStr = string_format("ENI v21.6 | %d FPS | %s | %s", State.CurrentFPS, State.CurrentWeapon, Statistics.GetStatsString())
             pcall(function() Library:SetWatermark(statsStr) end)
         end
     end)
@@ -4023,7 +4008,6 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 local function MainLoop()
-    -- v21.5 FIX: Removed MouseButton1/Touch trigger for SilentAim to fix movement lock on iOS
     UserInputService.InputBegan:Connect(function(input, gp)
         if gp then return end
         if input.KeyCode == Config.ToggleKey then
@@ -4088,7 +4072,7 @@ local function MainLoop()
 end
 
 local function Initialize()
-    Log("Initializing ENI's Rivals Ultimate Suite v21.5...")
+    Log("Initializing ENI's Rivals Ultimate Suite v21.6...")
     ConfigSystem.Load()
     InitAllModules()
     Visuals.SetupHitLog()
@@ -4099,15 +4083,15 @@ local function Initialize()
 
     local ok, Library = pcall(SetupGUI)
     if not ok or not Library then
-        warn("[ENI] GUI failed:", Library, "- running headless")
+        State.GUIError = Library or "Unknown GUI Error"
+        warn("[ENI] GUI failed:", State.GUIError, "- running headless")
         Library = nil
     end
 
     ConfigSystem.AutoSave()
     MainLoop()
-    Notify("ENI v21.5", "Loaded! Tap ENI button to open menu", 5)
+    Notify("ENI v21.6", "Loaded! Tap ENI button to open menu", 5)
 
-    -- v21.5 FIX: Unconditional button creation, forced to top layer
     local toggleGui = Instance.new("ScreenGui")
     toggleGui.Name = "ENI_ToggleButton"
     toggleGui.ResetOnSpawn = false
@@ -4161,7 +4145,7 @@ local function Initialize()
         if Library then 
             Library:Toggle() 
         else
-            Notify("ENI", "GUI failed to load!", 3)
+            Notify("ENI", "GUI Error: " .. tostring(State.GUIError):sub(1, 80), 5)
         end
     end)
 
