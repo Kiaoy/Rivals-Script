@@ -155,7 +155,7 @@ local Config = {
     MultiPointScale = 0.5,
     BacktrackEnabled = true,
     BacktrackDuration = 0.2,
-    BacktrackSamples = 30,
+    BacktrackSamples = 10,
     BacktrackVisualize = true,
     BacktrackServerValidate = true,
     AutoWall = false,
@@ -241,7 +241,7 @@ local Config = {
     NoSpread = false,
     SpreadReduction = 0.8,
     FirstBulletAccuracy = false,
-    ESPEnabled = true,
+    ESPEnabled = false,
     ESPBox = true,
     ESPSkeleton = true,
     ESPHealthBar = true,
@@ -3131,9 +3131,7 @@ function Visuals.SetupSoundESPEvents()
     end
     State.SoundESPConnections = {}
     if not Config.SoundESP then return end
-    for _, sound in ipairs(Workspace:GetDescendants()) do
-        if sound:IsA("Sound") then Visuals.SetupSoundESPForSound(sound) end
-    end
+    -- Chỉ hook khi có sound mới spawn, không scan toàn bộ game để tránh lag
     local conn = Workspace.DescendantAdded:Connect(function(desc)
         if desc:IsA("Sound") then Visuals.SetupSoundESPForSound(desc) end
     end)
@@ -3825,7 +3823,7 @@ local function SetupGUI()
         return nil
     end
     Library:SetWatermark("ENI's Rivals Ultimate Suite v21.4 | Built for LO")
-    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.4", Center = true, AutoShow = true, TabPadding = 8, MenuFadeTime = 0.2 })
+    local Window = Library:CreateWindow({ Title = "Rivals Ultimate Suite v21.4", Center = true, AutoShow = false, TabPadding = 8, MenuFadeTime = 0.2 })
 
     local AimTab = Window:AddTab("Aim")
     local ESPTab = Window:AddTab("ESP")
@@ -4179,6 +4177,7 @@ local function Initialize()
 
     if Library then
         local toggleGui = CreateProtectedGui("ENI_ToggleButton")
+        toggleGui.DisplayOrder = 2147483647
         local btn = Instance.new("TextButton")
         btn.Size = UDim2_new(0, 45, 0, 45)
         btn.Position = UDim2_new(0, 15, 0.5, -25)
